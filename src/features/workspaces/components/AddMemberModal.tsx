@@ -11,8 +11,8 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { workspaceService } from '../services/workspaceService';
 import { SystemUserOption } from '../types';
@@ -32,9 +32,8 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [query, setQuery] = useState('');
-  const [selectedRole, setSelectedRole] = useState<'member' | 'Mana'>('member');
   const [users, setUsers] = useState<SystemUserOption[]>([]);
   const [searching, setSearching] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -42,7 +41,6 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   useEffect(() => {
     if (!visible) {
       setQuery('');
-      setSelectedRole('member');
       return;
     }
     let active = true;
@@ -66,7 +64,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     try {
       await workspaceService.assignUser(workspaceId, {
         ...(userId ? { userId } : { email }),
-        workspaceRole: selectedRole,
+        workspaceRole: 'member',
       });
       Alert.alert('Thành công', 'Đã thêm thành viên vào workspace.');
       onSuccess();
@@ -87,7 +85,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       statusBarTranslucent
       onRequestClose={onClose}
     >
@@ -97,7 +95,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.keyboardView}
         >
-          <View style={[styles.card, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
+          <View style={[styles.card, { maxHeight: Math.round(height * 0.84) }]}>
             <View style={styles.header}>
               <View style={styles.titleRow}>
                 <View style={styles.iconWrap}>
@@ -110,34 +108,11 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>Vai trò trong Workspace</Text>
-            <View style={styles.roleRow}>
-              <TouchableOpacity
-                style={[styles.roleChip, selectedRole === 'member' && styles.roleChipActive]}
-                onPress={() => setSelectedRole('member')}
-              >
-                <Text
-                  style={[
-                    styles.roleChipText,
-                    selectedRole === 'member' && styles.roleChipTextActive,
-                  ]}
-                >
-                  Thành viên (Member)
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.roleChip, selectedRole === 'Mana' && styles.roleChipActive]}
-                onPress={() => setSelectedRole('Mana')}
-              >
-                <Text
-                  style={[
-                    styles.roleChipText,
-                    selectedRole === 'Mana' && styles.roleChipTextActive,
-                  ]}
-                >
-                  Quản lý (Mana)
-                </Text>
-              </TouchableOpacity>
+            <View style={styles.fixedRoleNotice}>
+              <Ionicons name="person-outline" size={14} color="#1D4ED8" />
+              <Text style={styles.fixedRoleText}>
+                Vai trò được thêm: Thành viên (mỗi workspace chỉ có 1 Mana)
+              </Text>
             </View>
 
             <Text style={styles.label}>Tìm theo tên hoặc nhập Email</Text>
@@ -241,7 +216,10 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.52)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
   },
   backdrop: {
     position: 'absolute',
@@ -252,16 +230,33 @@ const styles = StyleSheet.create({
   },
   keyboardView: {
     width: '100%',
-    justifyContent: 'flex-end',
+    maxWidth: 460,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   card: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderRadius: 20,
     padding: 18,
-    maxHeight: '80%',
     gap: 10,
     width: '100%',
+  },
+  fixedRoleNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  fixedRoleText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1D4ED8',
   },
   header: {
     flexDirection: 'row',

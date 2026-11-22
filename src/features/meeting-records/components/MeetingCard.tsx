@@ -36,17 +36,7 @@ const getMeetingStatusBadge = (item: MeetingRecord) => {
   if (item.status === 'inactive') {
     return { label: 'Tạm ngưng', bg: '#F1F5F9', text: '#64748B', dot: '#94A3B8' };
   }
-  if (item.audioUpload?.processingStatus === 'completed' || item.status === 'completed') {
-    return { label: 'Đã hoàn thành', bg: '#ECFDF5', text: '#047857', dot: '#10B981' };
-  }
-  if (item.audioUpload?.processingStatus === 'processing') {
-    return { label: 'Đang xử lý AI', bg: '#FEF3C7', text: '#B45309', dot: '#F59E0B' };
-  }
-  const startTime = item.scheduledStart ? new Date(item.scheduledStart).getTime() : 0;
-  if (startTime > Date.now()) {
-    return { label: 'Sắp diễn ra', bg: '#EFF6FF', text: '#1D4ED8', dot: '#2563EB' };
-  }
-  return { label: 'Đang diễn ra', bg: '#EFF6FF', text: '#1D4ED8', dot: '#2563EB' };
+  return { label: 'Đang hoạt động', bg: '#ECFDF5', text: '#047857', dot: '#10B981' };
 };
 
 const getMyRoleBadge = (myRole: 'Manager' | 'Secretary' | 'Participant') => {
@@ -81,22 +71,27 @@ interface MeetingCardProps {
   item: MeetingRecord;
   myRole: 'Manager' | 'Secretary' | 'Participant';
   users?: MeetingRecordUser[];
+  isManager?: boolean;
   onPress: () => void;
+  onPressMore?: () => void;
 }
 
 export const MeetingCard: React.FC<MeetingCardProps> = ({
   item,
   myRole,
   users = [],
+  isManager = false,
   onPress,
+  onPressMore,
 }) => {
+  const primaryAudio = item.audioUpload || item.audioUploads?.[0];
   const [playerExpanded, setPlayerExpanded] = useState(false);
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [resolvedAudioUrl, setResolvedAudioUrl] = useState<string | null>(
-    item.audioUpload?.storageObject?.url ||
-      item.audioUpload?.downloadUrl ||
-      item.audioUpload?.url ||
-      item.audioUpload?.fileUrl ||
+    primaryAudio?.storageObject?.url ||
+      primaryAudio?.downloadUrl ||
+      primaryAudio?.url ||
+      primaryAudio?.fileUrl ||
       item.downloadUrl ||
       item.url ||
       item.fileUrl ||
@@ -110,11 +105,14 @@ export const MeetingCard: React.FC<MeetingCardProps> = ({
     hostUser?.fullName ||
     hostUser?.user?.email ||
     hostUser?.email ||
+    item.creator?.fullName ||
+    item.creator?.email ||
     'Chưa chỉ định';
 
   const hasAudioRecord = Boolean(
-    resolvedAudioUrl || item.audioUploadId || item.audioUpload?.id
+    resolvedAudioUrl || item.audioUploadId || primaryAudio?.id
   );
+  const isInactive = item.status === 'inactive';
   const statusInfo = getMeetingStatusBadge(item);
   const roleInfo = getMyRoleBadge(myRole);
 
@@ -129,7 +127,7 @@ export const MeetingCard: React.FC<MeetingCardProps> = ({
       return;
     }
 
-    const uploadId = item.audioUploadId || item.audioUpload?.id;
+    const uploadId = item.audioUploadId || primaryAudio?.id;
     if (!uploadId) return;
 
     setLoadingAudio(true);
@@ -151,17 +149,33 @@ export const MeetingCard: React.FC<MeetingCardProps> = ({
   };
 
   return (
-    <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onPress}>
+    <TouchableOpacity
+      style={[styles.card, isInactive && styles.cardInactive]}
+      activeOpacity={0.85}
+      onPress={onPress}
+    >
       {/* Top Row: Title + Status Badge */}
       <View style={styles.topRow}>
         <Text style={styles.title} numberOfLines={2}>
           {item.title}
         </Text>
-        <View style={[styles.statusBadge, { backgroundColor: statusInfo.bg }]}>
-          <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
-          <Text style={[styles.statusText, { color: statusInfo.text }]}>
-            {statusInfo.label}
-          </Text>
+        <View style={styles.topRightRow}>
+          <View style={[styles.statusBadge, { backgroundColor: statusInfo.bg }]}>
+            <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
+            <Text style={[styles.statusText, { color: statusInfo.text }]}>
+              {statusInfo.label}
+            </Text>
+          </View>
+          {isManager ? (
+            <TouchableOpacity
+              onPress={onPressMore || onPress}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={styles.moreBtn}
+              activeOpacity={0.6}
+            >
+              <Ionicons name="ellipsis-vertical" size={16} color="#64748B" />
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
 
@@ -290,11 +304,24 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     gap: 8,
   },
+  cardInactive: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    opacity: 0.82,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  topRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  moreBtn: {
+    padding: 2,
   },
   title: {
     flex: 1,

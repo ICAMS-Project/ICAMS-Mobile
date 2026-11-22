@@ -11,15 +11,25 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { meetingService } from '../services/meetingService';
+import { WorkspaceUser } from '@/features/workspaces/types';
+
+type MeetingRoleKey = 'Participant' | 'Secretary' | 'Manager';
+
+const ROLE_OPTIONS: { key: MeetingRoleKey; label: string }[] = [
+  { key: 'Participant', label: 'Thành viên' },
+  { key: 'Secretary', label: 'Thư ký' },
+  { key: 'Manager', label: 'Host' },
+];
 
 interface CreateMeetingModalProps {
   visible: boolean;
   onClose: () => void;
   workspaceId: string;
+  workspaceMembers?: WorkspaceUser[];
   onSuccess: () => void;
 }
 
@@ -46,15 +56,18 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
   visible,
   onClose,
   workspaceId,
+  workspaceMembers = [],
   onSuccess,
 }) => {
-  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dayOffset, setDayOffset] = useState(0);
   const [hour, setHour] = useState(() => getDefaultStart().getHours());
   const [minute, setMinute] = useState(0);
   const [activePicker, setActivePicker] = useState<'date' | 'time' | null>(null);
+  const [assignments, setAssignments] = useState<Record<string, MeetingRoleKey>>({});
+  const [memberSearch, setMemberSearch] = useState('');
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -71,8 +84,60 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
       setHour(def.getHours());
       setMinute(def.getMinutes());
       setActivePicker(null);
+      setAssignments({});
+      setMemberSearch('');
     }
   }, [visible]);
+
+  const normalizedMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    const list = workspaceMembers
+      .map((wm) => ({
+        id: wm.user?.id || wm.userId,
+        fullName: wm.user?.fullName || wm.fullName || 'Thành viên',
+        email: wm.user?.email || wm.email || '',
+      }))
+      .filter((m) => Boolean(m.id));
+    if (!q) return list;
+    return list.filter(
+      (m) =>
+        m.fullName.toLowerCase().includes(q) ||
+        m.email.toLowerCase().includes(q)
+    );
+  }, [workspaceMembers, memberSearch]);
+
+  const selectedCount = useMemo(
+    () => Object.keys(assignments).length,
+    [assignments]
+  );
+
+  const toggleMemberSelection = (userId: string) => {
+    setAssignments((prev) => {
+      const next = { ...prev };
+      if (next[userId]) {
+        delete next[userId];
+      } else {
+        next[userId] = 'Participant';
+      }
+      return next;
+    });
+  };
+
+  const setMemberRole = (userId: string, role: MeetingRoleKey) => {
+    setAssignments((prev) => {
+      const next = { ...prev };
+      // Giới hạn tối đa 1 Host và 1 Thư ký: nếu chọn cho người mới, chuyển người cũ về Thành viên
+      if (role === 'Manager' || role === 'Secretary') {
+        Object.keys(next).forEach((uid) => {
+          if (uid !== userId && next[uid] === role) {
+            next[uid] = 'Participant';
+          }
+        });
+      }
+      next[userId] = role;
+      return next;
+    });
+  };
 
   const dateOptions = useMemo(() => {
     const base = new Date();
@@ -129,14 +194,33 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
 
     setCreating(true);
     try {
-      await meetingService.createMeeting({
+      const created = await meetingService.createMeeting({
         title: title.trim(),
         scheduledStart: selectedDateObj.toISOString(),
         description: description.trim() || undefined,
         workspaceId,
       });
+
+      const entries = Object.entries(assignments);
+      if (created?.id && entries.length > 0) {
+        const results = await Promise.allSettled(
+          entries.map(([userId, meetingRole]) =>
+            meetingService.addMeetingUser(created.id, { userId, meetingRole })
+          )
+        );
+        const failedCount = results.filter((r) => r.status === 'rejected').length;
+        if (failedCount > 0) {
+          Alert.alert(
+            'Đã tạo cuộc họp',
+            `Cuộc họp đã được tạo nhưng có ${failedCount}/${entries.length} thành viên chưa thể gán.`
+          );
+        }
+      }
+
       setTitle('');
       setDescription('');
+      setAssignments({});
+      setMemberSearch('');
       onClose();
       onSuccess();
     } catch (err: any) {
@@ -153,7 +237,7 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       statusBarTranslucent
       onRequestClose={onClose}
     >
@@ -167,12 +251,7 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.keyboardView}
         >
-          <View
-            style={[
-              styles.modalCard,
-              { paddingBottom: Math.max(22, insets.bottom + 12) },
-            ]}
-          >
+          <View style={[styles.modalCard, { maxHeight: Math.round(height * 0.88) }]}>
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleRow}>
                 <View style={styles.modalIconWrap}>
@@ -186,6 +265,8 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
             </View>
 
             <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
@@ -361,7 +442,7 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
                 </View>
               )}
 
-              <Text style={[styles.inputLabel, { marginTop: 12 }]}>Mô tả nội dung</Text>
+              <Text style={[styles.inputLabel, { marginTop: 10 }]}>Mô tả nội dung</Text>
               <TextInput
                 style={[styles.modalInput, styles.textArea]}
                 placeholder="Nội dung, mục tiêu hoặc ghi chú cuộc họp..."
@@ -372,27 +453,122 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
                 onChangeText={setDescription}
               />
 
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={styles.cancelBtn}
-                  onPress={onClose}
-                  disabled={creating}
-                >
-                  <Text style={styles.cancelText}>Hủy</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.submitBtn}
-                  onPress={handleCreate}
-                  disabled={creating}
-                >
-                  {creating ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.submitText}>Tạo cuộc họp</Text>
+              {workspaceMembers.length > 0 && (
+                <View style={styles.assignSection}>
+                  <View style={styles.assignHeader}>
+                    <Text style={styles.inputLabel}>
+                      Phân công thành viên ({selectedCount}/{workspaceMembers.length})
+                    </Text>
+                    <Text style={styles.assignHint}>Tối đa 1 Host & 1 Thư ký</Text>
+                  </View>
+
+                  {workspaceMembers.length > 4 && (
+                    <View style={styles.memberSearchBox}>
+                      <Ionicons name="search-outline" size={15} color="#94A3B8" />
+                      <TextInput
+                        style={styles.memberSearchInput}
+                        placeholder="Tìm thành viên workspace..."
+                        placeholderTextColor="#94A3B8"
+                        value={memberSearch}
+                        onChangeText={setMemberSearch}
+                        autoCapitalize="none"
+                      />
+                      {memberSearch ? (
+                        <TouchableOpacity onPress={() => setMemberSearch('')}>
+                          <Ionicons name="close-circle" size={15} color="#94A3B8" />
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
                   )}
-                </TouchableOpacity>
-              </View>
+
+                  <View style={styles.memberListBox}>
+                    {normalizedMembers.map((m) => {
+                      const assignedRole = assignments[m.id];
+                      const isSelected = Boolean(assignedRole);
+                      return (
+                        <View
+                          key={m.id}
+                          style={[
+                            styles.memberRowCard,
+                            isSelected && styles.memberRowCardSelected,
+                          ]}
+                        >
+                          <TouchableOpacity
+                            style={styles.memberTopRow}
+                            onPress={() => toggleMemberSelection(m.id)}
+                            activeOpacity={0.75}
+                          >
+                            <Ionicons
+                              name={isSelected ? 'checkbox' : 'square-outline'}
+                              size={20}
+                              color={isSelected ? '#1D4ED8' : '#94A3B8'}
+                            />
+                            <View style={styles.memberInfoCol}>
+                              <Text style={styles.memberNameText} numberOfLines={1}>
+                                {m.fullName}
+                              </Text>
+                              {m.email ? (
+                                <Text style={styles.memberEmailText} numberOfLines={1}>
+                                  {m.email}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </TouchableOpacity>
+
+                          {isSelected && (
+                            <View style={styles.memberRoleRow}>
+                              {ROLE_OPTIONS.map((opt) => {
+                                const active = assignedRole === opt.key;
+                                return (
+                                  <TouchableOpacity
+                                    key={opt.key}
+                                    style={[
+                                      styles.memberRoleChip,
+                                      active && styles.memberRoleChipActive,
+                                    ]}
+                                    onPress={() => setMemberRole(m.id, opt.key)}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.memberRoleChipText,
+                                        active && styles.memberRoleChipTextActive,
+                                      ]}
+                                    >
+                                      {opt.label}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
             </ScrollView>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={onClose}
+                disabled={creating}
+              >
+                <Text style={styles.cancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.submitBtn}
+                onPress={handleCreate}
+                disabled={creating}
+              >
+                {creating ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitText}>Tạo cuộc họp</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -403,8 +579,11 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.52)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 24,
   },
   backdrop: {
     position: 'absolute',
@@ -415,16 +594,30 @@ const styles = StyleSheet.create({
   },
   keyboardView: {
     width: '100%',
-    justifyContent: 'flex-end',
+    maxWidth: 480,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalCard: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    maxHeight: '88%',
+    borderRadius: 22,
+    paddingHorizontal: 22,
+    paddingTop: 20,
+    paddingBottom: 20,
     width: '100%',
+    maxHeight: '90%',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 12,
+  },
+  modalScroll: {
+    width: '100%',
+    flexGrow: 0,
+  },
+  scrollContent: {
+    paddingBottom: 6,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -597,13 +790,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   textArea: {
-    minHeight: 74,
+    height: 78,
     textAlignVertical: 'top',
   },
   modalActions: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
+    gap: 12,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   cancelBtn: {
     flex: 1,
@@ -628,5 +824,96 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  assignSection: {
+    marginTop: 12,
+    gap: 8,
+  },
+  assignHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  assignHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  memberSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    height: 36,
+  },
+  memberSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  memberListBox: {
+    gap: 6,
+  },
+  memberRowCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 9,
+    gap: 7,
+  },
+  memberRowCardSelected: {
+    backgroundColor: '#F0F7FF',
+    borderColor: '#BFDBFE',
+  },
+  memberTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  memberInfoCol: {
+    flex: 1,
+  },
+  memberNameText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  memberEmailText: {
+    fontSize: 11.5,
+    color: '#64748B',
+  },
+  memberRoleRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingLeft: 28,
+  },
+  memberRoleChip: {
+    flex: 1,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+  },
+  memberRoleChipActive: {
+    backgroundColor: '#1D4ED8',
+    borderColor: '#1D4ED8',
+  },
+  memberRoleChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  memberRoleChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

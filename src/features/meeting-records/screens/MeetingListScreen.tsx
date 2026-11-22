@@ -27,6 +27,9 @@ import {
   MeetingFilterTab,
   CreateMeetingModal,
   WorkspaceSummaryHero,
+  MeetingActionSheetModal,
+  EditMeetingModal,
+  AddMeetingMemberModal,
 } from '../components';
 import { EmptyState } from '@/shared/components';
 import { isMeetingManager, isWorkspaceManager } from '@/shared/utils/role';
@@ -51,6 +54,13 @@ export const MeetingListScreen: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterTab, setFilterTab] = useState<MeetingFilterTab>('all');
   const [createModalVisible, setCreateModalVisible] = useState(false);
+
+  // Mana action modals
+  const [selectedMeeting, setSelectedMeeting] = useState<MeetingRecord | null>(null);
+  const [actionSheetVisible, setActionSheetVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [addMemberModalVisible, setAddMemberModalVisible] = useState(false);
+  const [togglingStatus, setTogglingStatus] = useState(false);
 
   const fetchMeetingUsersBatch = async (mList: MeetingRecord[]) => {
     const needed = mList.filter((m) => !m.meetingUsers || m.meetingUsers.length === 0);
@@ -118,8 +128,9 @@ export const MeetingListScreen: React.FC = () => {
   const totalDurationText = useMemo(() => {
     let totalSec = 0;
     meetings.forEach((m) => {
-      if (m.audioUpload?.durationSeconds) {
-        totalSec += m.audioUpload.durationSeconds;
+      const audioDur = m.audioUpload?.durationSeconds || m.audioUploads?.[0]?.durationSeconds;
+      if (audioDur) {
+        totalSec += audioDur;
       } else if (m.durationMinutes) {
         totalSec += m.durationMinutes * 60;
       }
@@ -157,47 +168,27 @@ export const MeetingListScreen: React.FC = () => {
   );
 
   const getMeetingStatusKey = useCallback(
-    (m: MeetingRecord): 'upcoming' | 'finalized' | 'pending' | 'archived' => {
-      if (m.status === 'inactive') return 'archived';
-      if (
-        m.audioUpload?.processingStatus === 'completed' ||
-        m.status === 'completed'
-      ) {
-        return 'finalized';
-      }
-      if (m.audioUploadId || m.audioUpload) return 'pending';
-      return 'upcoming';
+    (m: MeetingRecord): 'active' | 'inactive' => {
+      return m.status === 'inactive' ? 'inactive' : 'active';
     },
     []
   );
 
   const filterStats = useMemo(() => {
-    let host = 0;
-    let secretary = 0;
-    let upcoming = 0;
-    let finalized = 0;
-    let pending = 0;
+    let active = 0;
+    let inactive = 0;
 
     meetings.forEach((m) => {
-      const role = resolveMyMeetingRole(m);
-      if (role === 'Manager') host += 1;
-      if (role === 'Secretary') secretary += 1;
-
-      const st = getMeetingStatusKey(m);
-      if (st === 'upcoming') upcoming += 1;
-      else if (st === 'finalized') finalized += 1;
-      else if (st === 'pending') pending += 1;
+      if (getMeetingStatusKey(m) === 'active') active += 1;
+      else inactive += 1;
     });
 
     return {
       total: meetings.length,
-      host,
-      secretary,
-      upcoming,
-      finalized,
-      pending,
+      active,
+      inactive,
     };
-  }, [meetings, resolveMyMeetingRole, getMeetingStatusKey]);
+  }, [meetings, getMeetingStatusKey]);
 
   const filteredMeetings = useMemo(() => {
     return meetings.filter((m) => {
@@ -208,19 +199,82 @@ export const MeetingListScreen: React.FC = () => {
         m.description?.toLowerCase().includes(q) ||
         m.location?.toLowerCase().includes(q);
 
-      const role = resolveMyMeetingRole(m);
       const st = getMeetingStatusKey(m);
 
       let matchesTab = true;
-      if (filterTab === 'host') matchesTab = role === 'Manager';
-      else if (filterTab === 'secretary') matchesTab = role === 'Secretary';
-      else if (filterTab === 'upcoming') matchesTab = st === 'upcoming';
-      else if (filterTab === 'finalized') matchesTab = st === 'finalized';
-      else if (filterTab === 'pending') matchesTab = st === 'pending';
+      if (filterTab === 'active') matchesTab = st === 'active';
+      else if (filterTab === 'inactive') matchesTab = st === 'inactive';
 
       return matchesSearch && matchesTab;
     });
-  }, [meetings, search, filterTab, resolveMyMeetingRole, getMeetingStatusKey]);
+  }, [meetings, search, filterTab, getMeetingStatusKey]);
+
+  const handlePressMeeting = (m: MeetingRecord) => {
+    navigation.navigate('MeetingDetail', {
+      meetingId: m.id,
+      workspaceId,
+      meetingTitle: m.title,
+    });
+  };
+
+  const handleOpenMeetingActions = (m: MeetingRecord) => {
+    if (!isWsManager) return;
+    setSelectedMeeting(m);
+    setActionSheetVisible(true);
+  };
+
+  const handleToggleMeetingStatus = () => {
+    if (!selectedMeeting) return;
+    const isCurrentlyInactive = selectedMeeting.status === 'inactive';
+    const nextStatus: 'active' | 'inactive' = isCurrentlyInactive ? 'active' : 'inactive';
+    const actionLabel = isCurrentlyInactive ? 'kích hoạt lại' : 'tạm ngưng';
+
+    Alert.alert(
+      isCurrentlyInactive ? 'Kích hoạt cuộc họp' : 'Tắt hoạt động cuộc họp',
+      `Bạn có chắc chắn muốn ${actionLabel} cuộc họp "${selectedMeeting.title}"?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: isCurrentlyInactive ? 'Kích hoạt' : 'Tắt hoạt động',
+          style: isCurrentlyInactive ? 'default' : 'destructive',
+          onPress: async () => {
+            setTogglingStatus(true);
+            try {
+              const updated = await meetingService.toggleMeetingStatus(
+                selectedMeeting,
+                nextStatus
+              );
+              setMeetings((prev) =>
+                prev.map((m) =>
+                  m.id === selectedMeeting.id ? { ...m, ...updated, status: nextStatus } : m
+                )
+              );
+              setSelectedMeeting((prev) =>
+                prev ? { ...prev, ...updated, status: nextStatus } : null
+              );
+              setActionSheetVisible(false);
+            } catch (err: any) {
+              Alert.alert(
+                'Không thể cập nhật trạng thái',
+                err?.response?.data?.message || err?.message || 'Đã có lỗi xảy ra.'
+              );
+            } finally {
+              setTogglingStatus(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const selectedMeetingExistingUserIds = useMemo(() => {
+    if (!selectedMeeting) return [];
+    const users =
+      meetingUsersMap[selectedMeeting.id] || selectedMeeting.meetingUsers || [];
+    return users
+      .map((u) => u.user?.id || u.userId)
+      .filter((id): id is string => Boolean(id));
+  }, [selectedMeeting, meetingUsersMap]);
 
   const handleJoinMeeting = (m: MeetingRecord) => {
     if (m.meetingLink) {
@@ -349,13 +403,9 @@ export const MeetingListScreen: React.FC = () => {
               item={item}
               myRole={resolveMyMeetingRole(item)}
               users={meetingUsersMap[item.id]}
-              onPress={() =>
-                navigation.navigate('MeetingDetail', {
-                  meetingId: item.id,
-                  workspaceId,
-                  meetingTitle: item.title,
-                })
-              }
+              isManager={isWsManager}
+              onPress={() => handlePressMeeting(item)}
+              onPressMore={() => handleOpenMeetingActions(item)}
             />
           )}
           ListHeaderComponent={renderHeader}
@@ -380,7 +430,7 @@ export const MeetingListScreen: React.FC = () => {
                   color="#2563EB"
                 />
                 <Text style={styles.adminBannerText}>
-                  Quyền quản trị viên Manager áp dụng toàn workspace
+                  Quyền quản trị viên áp dụng toàn không gian
                 </Text>
               </View>
             ) : undefined
@@ -405,13 +455,84 @@ export const MeetingListScreen: React.FC = () => {
         />
       )}
 
+      {/* Floating Action Button Tạo cuộc họp */}
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => setCreateModalVisible(true)}
+        activeOpacity={0.85}
+      >
+        <Ionicons name="add" size={20} color="#FFFFFF" />
+        <Text style={styles.fabText}>Tạo cuộc họp</Text>
+      </TouchableOpacity>
+
       {/* Modal Tạo cuộc họp mới */}
       <CreateMeetingModal
         visible={createModalVisible}
         onClose={() => setCreateModalVisible(false)}
         workspaceId={workspaceId}
+        workspaceMembers={members}
         onSuccess={() => fetchData(true)}
       />
+
+      {/* Action Sheet cho role Mana khi bấm vào meeting */}
+      <MeetingActionSheetModal
+        visible={actionSheetVisible}
+        meeting={selectedMeeting}
+        togglingStatus={togglingStatus}
+        onClose={() => setActionSheetVisible(false)}
+        onAddMember={() => {
+          setActionSheetVisible(false);
+          setAddMemberModalVisible(true);
+        }}
+        onEdit={() => {
+          setActionSheetVisible(false);
+          setEditModalVisible(true);
+        }}
+        onToggleStatus={handleToggleMeetingStatus}
+        onViewDetail={() => {
+          if (!selectedMeeting) return;
+          const target = selectedMeeting;
+          setActionSheetVisible(false);
+          navigation.navigate('MeetingDetail', {
+            meetingId: target.id,
+            workspaceId,
+            meetingTitle: target.title,
+          });
+        }}
+      />
+
+      {/* Modal Chỉnh sửa cuộc họp (Mana) */}
+      <EditMeetingModal
+        visible={editModalVisible}
+        meeting={selectedMeeting}
+        onClose={() => setEditModalVisible(false)}
+        onSuccess={(updated) => {
+          setMeetings((prev) =>
+            prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
+          );
+          setSelectedMeeting((prev) =>
+            prev && prev.id === updated.id ? { ...prev, ...updated } : prev
+          );
+          fetchData(true);
+        }}
+      />
+
+      {/* Modal Thêm thành viên cuộc họp (Mana) */}
+      {selectedMeeting ? (
+        <AddMeetingMemberModal
+          visible={addMemberModalVisible}
+          meetingId={selectedMeeting.id}
+          meetingUsers={
+            meetingUsersMap[selectedMeeting.id] || selectedMeeting.meetingUsers || []
+          }
+          workspaceMembers={members}
+          isManager={isWsManager}
+          onClose={() => setAddMemberModalVisible(false)}
+          onSuccess={() => {
+            fetchData(true);
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -420,6 +541,29 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
+  },
+  fab: {
+    position: 'absolute',
+    right: 18,
+    bottom: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1D4ED8',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 28,
+    shadowColor: '#1D4ED8',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 99,
+  },
+  fabText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   center: {
     flex: 1,

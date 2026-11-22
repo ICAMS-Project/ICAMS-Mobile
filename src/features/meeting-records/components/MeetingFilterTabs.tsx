@@ -1,21 +1,12 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 
-export type MeetingFilterTab =
-  | 'all'
-  | 'host'
-  | 'secretary'
-  | 'upcoming'
-  | 'finalized'
-  | 'pending';
+export type MeetingFilterTab = 'all' | 'active' | 'inactive';
 
 export interface MeetingFilterStats {
   total: number;
-  host: number;
-  secretary: number;
-  upcoming: number;
-  finalized: number;
-  pending: number;
+  active: number;
+  inactive: number;
 }
 
 interface MeetingFilterTabsProps {
@@ -31,11 +22,16 @@ export const MeetingFilterTabs: React.FC<MeetingFilterTabsProps> = ({
 }) => {
   const tabs: { key: MeetingFilterTab; label: string; dotColor?: string }[] = [
     { key: 'all', label: `Tất cả (${stats.total})` },
-    // { key: 'host', label: `Host (${stats.host})` },
-    // { key: 'secretary', label: `Thư ký (${stats.secretary})` },
-    { key: 'upcoming', label: `Sắp diễn ra (${stats.upcoming})`, dotColor: '#2563EB' },
-    { key: 'finalized', label: `Đã chốt biên bản (${stats.finalized})`, dotColor: '#10B981' },
-    { key: 'pending', label: `Chờ duyệt (${stats.pending})`, dotColor: '#F59E0B' },
+    {
+      key: 'active',
+      label: `Đang hoạt động (${stats.active})`,
+      dotColor: '#10B981',
+    },
+    {
+      key: 'inactive',
+      label: `Tạm ngưng (${stats.inactive})`,
+      dotColor: '#94A3B8',
+    },
   ];
 
   return (

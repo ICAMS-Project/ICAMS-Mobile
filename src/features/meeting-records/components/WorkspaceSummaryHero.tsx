@@ -60,16 +60,6 @@ export const WorkspaceSummaryHero: React.FC<WorkspaceSummaryHeroProps> = ({
         </View>
 
         <View style={styles.rightActions}>
-          {isManager && onCreateMeeting ? (
-            <TouchableOpacity
-              style={styles.createBtn}
-              onPress={onCreateMeeting}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="add" size={16} color="#FFFFFF" />
-              <Text style={styles.createBtnText}>Tạo mới</Text>
-            </TouchableOpacity>
-          ) : null}
 
           {onPressInfo ? (
             <TouchableOpacity
@@ -112,6 +102,7 @@ const styles = StyleSheet.create({
   },
   infoWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   titleRow: {

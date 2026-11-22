@@ -31,13 +31,14 @@ import { VoiceUploadEvent, VoiceUploadLogItem } from '../types';
 import { VoiceUploadProgressModal } from '../components/VoiceUploadProgressModal';
 
 const MIN_RECORDING_SECONDS = 10;
+const MAX_RECORDING_SECONDS = 15;
 
 export const VoiceRecordScreen: React.FC = () => {
   const navigation = useNavigation();
   const { user } = useAuth();
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recorderState = useAudioRecorderState(recorder);
+  const recorderState = useAudioRecorderState(recorder, 200);
 
   const [isPaused, setIsPaused] = useState(false);
   const [audioUri, setAudioUri] = useState<string | null>(null);
@@ -46,6 +47,8 @@ export const VoiceRecordScreen: React.FC = () => {
   const [isDefault, setIsDefault] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [finalRecordingSec, setFinalRecordingSec] = useState(0);
+
+  const isAutoStoppingRef = useRef(false);
 
   // Animation cho thanh sóng âm trong khối cầu phát sáng
   const waveAnim1 = useRef(new Animated.Value(14)).current;
@@ -105,6 +108,19 @@ export const VoiceRecordScreen: React.FC = () => {
   const [resultData, setResultData] = useState<any>(null);
   const [uploadedFileName, setUploadedFileName] = useState('');
 
+  // Tự động dừng thu âm khi đạt tối đa 15 giây
+  useEffect(() => {
+    if (recorderState.isRecording) {
+      const currentSec = Math.floor((recorderState.durationMillis || 0) / 1000);
+      if (currentSec >= MAX_RECORDING_SECONDS && !isAutoStoppingRef.current) {
+        isAutoStoppingRef.current = true;
+        stopRecording();
+      }
+    } else {
+      isAutoStoppingRef.current = false;
+    }
+  }, [recorderState.isRecording, recorderState.durationMillis]);
+
   const handleNameChange = (text: string) => {
     // Tự động chuyển dấu cách thành dấu gạch dưới _
     const formatted = text.replace(/\s+/g, '_');
@@ -129,6 +145,7 @@ export const VoiceRecordScreen: React.FC = () => {
 
       setAudioUri(null);
       setIsPaused(false);
+      isAutoStoppingRef.current = false;
       await recorder.prepareToRecordAsync();
       recorder.record();
     } catch (err: any) {
@@ -141,7 +158,7 @@ export const VoiceRecordScreen: React.FC = () => {
     if (currentDurationSec < MIN_RECORDING_SECONDS) {
       Alert.alert(
         'Thời lượng chưa đủ',
-        `Vui lòng nói tối thiểu ${MIN_RECORDING_SECONDS} giây nhận diện giọng nói chính xác. Bạn đã nói ${currentDurationSec} giây.`
+        `Vui lòng nói tối thiểu ${MIN_RECORDING_SECONDS} giây để nhận diện giọng nói chính xác. Bạn đã nói ${currentDurationSec} giây.`
       );
       return;
     }
@@ -157,7 +174,7 @@ export const VoiceRecordScreen: React.FC = () => {
       const uri = recorder.uri || recorderState.url;
       if (uri) {
         setAudioUri(uri);
-        setFinalRecordingSec(currentDurationSec);
+        setFinalRecordingSec(Math.min(currentDurationSec, MAX_RECORDING_SECONDS));
         const now = new Date();
         const pad = (n: number) => String(n).padStart(2, '0');
         const defaultName = `Mau_giong_${pad(now.getHours())}h${pad(now.getMinutes())}_${pad(now.getDate())}-${pad(now.getMonth() + 1)}`;
@@ -172,6 +189,7 @@ export const VoiceRecordScreen: React.FC = () => {
   const handleResetRecording = async () => {
     try {
       setIsPaused(false);
+      isAutoStoppingRef.current = false;
       if (recorderState.isRecording || isPaused) {
         await recorder.stop();
       }
@@ -312,7 +330,10 @@ export const VoiceRecordScreen: React.FC = () => {
 
   const recordingSeconds = Math.floor((recorderState.durationMillis || 0) / 1000);
   const isRecordingOrPaused = recorderState.isRecording || isPaused;
-  const displaySeconds = isRecordingOrPaused ? recordingSeconds : (finalRecordingSec || 0);
+  const displaySeconds = Math.min(
+    MAX_RECORDING_SECONDS,
+    isRecordingOrPaused ? recordingSeconds : (finalRecordingSec || 0)
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -360,7 +381,7 @@ export const VoiceRecordScreen: React.FC = () => {
           <View style={styles.timerContainer}>
             <Text style={styles.timerDisplay}>
               {formatSeconds(displaySeconds)}
-              <Text style={styles.timerTotal}> / 01:00</Text>
+              <Text style={styles.timerTotal}> / 00:15</Text>
             </Text>
             <Text style={styles.timerGuideText}>
               Khuyến nghị ít nhất <Text style={styles.timerGuideHighlight}>10 giây</Text> để xử lý chính xác hơn
@@ -372,7 +393,7 @@ export const VoiceRecordScreen: React.FC = () => {
             <View
               style={[
                 styles.progressFillBar,
-                { width: `${Math.min(100, (displaySeconds / 10) * 100)}%` },
+                { width: `${Math.min(100, (displaySeconds / MAX_RECORDING_SECONDS) * 100)}%` },
                 displaySeconds >= MIN_RECORDING_SECONDS && styles.progressFillBarSuccess,
               ]}
             />

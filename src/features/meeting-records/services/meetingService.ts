@@ -9,6 +9,7 @@ import {
   MeetingRecord,
   MeetingRecordUser,
   TranscriptItem,
+  UpdateMeetingPayload,
 } from '../types';
 
 export const meetingService = {
@@ -29,6 +30,46 @@ export const meetingService = {
     return extractItem<MeetingRecord>(response.data);
   },
 
+  updateMeeting: async (
+    id: string,
+    payload: UpdateMeetingPayload
+  ): Promise<MeetingRecord> => {
+    const response = await apiClient.patch(
+      API_ENDPOINTS.MEETING_RECORDS.UPDATE(id),
+      payload
+    );
+    return extractItem<MeetingRecord>(response.data);
+  },
+
+  toggleMeetingStatus: async (
+    meeting: MeetingRecord,
+    nextStatus: 'active' | 'inactive'
+  ): Promise<MeetingRecord> => {
+    const patchPayload: UpdateMeetingPayload = {
+      status: nextStatus,
+      ...(meeting.title ? { title: meeting.title } : {}),
+      ...(meeting.description !== undefined ? { description: meeting.description } : {}),
+      ...(meeting.scheduledStart ? { scheduledStart: meeting.scheduledStart } : {}),
+      ...(meeting.location ? { location: meeting.location } : {}),
+    };
+
+    try {
+      const response = await apiClient.patch(
+        API_ENDPOINTS.MEETING_RECORDS.UPDATE(meeting.id),
+        patchPayload
+      );
+      return extractItem<MeetingRecord>(response.data);
+    } catch (patchErr) {
+      if (nextStatus === 'inactive') {
+        const delRes = await apiClient.delete(
+          API_ENDPOINTS.MEETING_RECORDS.DELETE(meeting.id)
+        );
+        return extractItem<MeetingRecord>(delRes.data);
+      }
+      throw patchErr;
+    }
+  },
+
   getMeetingUsers: async (id: string): Promise<MeetingRecordUser[]> => {
     const response = await apiClient.get(API_ENDPOINTS.MEETING_RECORDS.USERS(id));
     return extractList<MeetingRecordUser>(response.data);
@@ -43,6 +84,36 @@ export const meetingService = {
       payload
     );
     return response.data;
+  },
+
+  removeMeetingUser: async (meetingId: string, userId: string) => {
+    const response = await apiClient.delete(
+      API_ENDPOINTS.MEETING_RECORDS.REMOVE_USER(meetingId, userId)
+    );
+    return response.data;
+  },
+
+  updateMeetingUserRole: async (
+    meetingId: string,
+    userId: string,
+    meetingRole: 'Manager' | 'Secretary' | 'Participant' | string
+  ) => {
+    try {
+      const response = await apiClient.post(
+        API_ENDPOINTS.MEETING_RECORDS.ASSIGN_USER(meetingId),
+        { userId, meetingRole }
+      );
+      return response.data;
+    } catch {
+      await apiClient.delete(
+        API_ENDPOINTS.MEETING_RECORDS.REMOVE_USER(meetingId, userId)
+      );
+      const response = await apiClient.post(
+        API_ENDPOINTS.MEETING_RECORDS.ASSIGN_USER(meetingId),
+        { userId, meetingRole }
+      );
+      return response.data;
+    }
   },
 
   uploadAudio: async (

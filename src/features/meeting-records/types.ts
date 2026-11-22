@@ -115,11 +115,17 @@ export interface MeetingRecord {
   meetingType?: 'online' | 'offline' | string;
   status?: 'active' | 'inactive' | 'completed' | string;
   creatorId?: string;
+  creator?: {
+    id: string;
+    fullName?: string;
+    email?: string;
+  };
   downloadUrl?: string;
   url?: string;
   fileUrl?: string;
   audioUploadId?: string;
   audioUpload?: AudioUpload;
+  audioUploads?: AudioUpload[];
   meetingUsers?: MeetingRecordUser[];
   myRole?: string;
   meetingRole?: string;
@@ -135,4 +141,14 @@ export interface CreateMeetingPayload {
   location?: string;
   meetingLink?: string;
   workspaceId: string;
+}
+
+export interface UpdateMeetingPayload {
+  title?: string;
+  description?: string;
+  scheduledStart?: string;
+  scheduledEnd?: string;
+  location?: string;
+  meetingLink?: string;
+  status?: 'active' | 'inactive' | string;
 }
